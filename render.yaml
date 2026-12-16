@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: smartshop-stk-push
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DARAJA_BASE_URL
+        value: https://sandbox.safaricom.co.ke
+      - key: DASHBOARD_USER
+        sync: false
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: DARAJA_CONSUMER_KEY
+        sync: false
+      - key: DARAJA_CONSUMER_SECRET
+        sync: false
+      - key: DARAJA_TILL_SHORTCODE
+        sync: false
+      - key: DARAJA_TILL_PASSKEY
+        sync: false
+      - key: DARAJA_PAYBILL_SHORTCODE
+        sync: false
+      - key: DARAJA_PAYBILL_PASSKEY
+        sync: false
+      - key: CALLBACK_TOKEN
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: PAYBILL_ACCOUNT_REFERENCE
+        value: SHOP
