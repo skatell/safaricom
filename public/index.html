@@ -1,0 +1,233 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SKATELL ENTERPRISES | M-Pesa Payments</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f6f4;
+      color: #17251d;
+    }
+    header {
+      background: #087443;
+      color: white;
+      padding: 22px;
+      text-align: center;
+    }
+    header h1 { margin: 0 0 7px; font-size: 23px; }
+    header p { margin: 0; opacity: .9; }
+    main {
+      max-width: 480px;
+      margin: 35px auto;
+      padding: 0 16px;
+    }
+    .card {
+      background: white;
+      padding: 25px;
+      border-radius: 14px;
+      box-shadow: 0 5px 22px #0000000d;
+    }
+    h2 { margin-top: 0; }
+    label {
+      display: block;
+      font-weight: bold;
+      margin: 17px 0 7px;
+    }
+    input, select {
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #ccd5ce;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    button {
+      width: 100%;
+      margin-top: 22px;
+      padding: 14px;
+      background: #087443;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait; }
+    #message {
+      margin-top: 18px;
+      padding: 13px;
+      border-radius: 8px;
+      background: #f0f4f1;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+    .hidden { display: none; }
+    footer {
+      text-align: center;
+      color: #69766d;
+      font-size: 12px;
+      margin: 22px 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SKATELL ENTERPRISES</h1>
+    <p>M-Pesa Payment Collection</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Request Payment</h2>
+      <p>Enter the customer's details to send an M-Pesa payment prompt.</p>
+
+      <form id="paymentForm">
+        <label for="phone">Customer phone number</label>
+        <input
+          id="phone"
+          type="tel"
+          placeholder="0712345678"
+          required
+          autocomplete="tel"
+        >
+
+        <label for="amount">Amount (KES)</label>
+        <input
+          id="amount"
+          type="number"
+          min="1"
+          max="250000"
+          step="1"
+          placeholder="100"
+          required
+        >
+
+        <label for="method">Payment account</label>
+        <select id="method" required>
+          <option value="till">M-Pesa Till</option>
+          <option value="paybill">M-Pesa Paybill</option>
+        </select>
+
+        <button id="submitButton" type="submit">
+          Send STK Push
+        </button>
+      </form>
+
+      <div id="message" role="status" aria-live="polite">
+        Ready to request payment.
+      </div>
+    </section>
+
+    <footer>
+      SKATELL ENTERPRISES · Secure payment dashboard
+      <br>Sandbox testing only
+    </footer>
+  </main>
+
+  <script>
+    const form = document.getElementById("paymentForm");
+    const button = document.getElementById("submitButton");
+    const message = document.getElementById("message");
+
+    let pollingTimer = null;
+
+    function show(text) {
+      message.textContent = text;
+    }
+
+    async function checkStatus(id) {
+      try {
+        const response = await fetch(
+          "/api/mpesa/status/" + encodeURIComponent(id)
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          show("Payment status is not available yet. Please check again.");
+          return false;
+        }
+
+        if (data.status === "PAID") {
+          show(
+            "PAYMENT SUCCESSFUL\n" +
+            "Receipt: " + (data.mpesaReceipt || "Not supplied") +
+            "\nAmount: KES " + (data.confirmedAmount || data.amount)
+          );
+          return true;
+        }
+
+        if (data.status === "FAILED") {
+          show("PAYMENT FAILED\n" + (data.resultDescription || ""));
+          return true;
+        }
+
+        show("Payment is still pending. Waiting for M-Pesa confirmation...");
+        return false;
+      } catch {
+        show("Could not check payment status. Please try again later.");
+        return false;
+      }
+    }
+
+    form.addEventListener("submit", async function(event) {
+      event.preventDefault();
+
+      if (pollingTimer) clearInterval(pollingTimer);
+
+      button.disabled = true;
+      button.textContent = "Sending request...";
+      show("Connecting to M-Pesa...");
+
+      try {
+        const response = await fetch("/api/mpesa/stkpush", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: document.getElementById("phone").value.trim(),
+            amount: Number(document.getElementById("amount").value),
+            method: document.getElementById("method").value
+          })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.ok) {
+          throw new Error(data.error || "Payment request failed.");
+        }
+
+        show(
+          "STK PUSH SENT\n" +
+          "Ask the customer to check their phone and enter their M-Pesa PIN.\n\n" +
+          "Waiting for payment confirmation..."
+        );
+
+        let attempts = 0;
+
+        pollingTimer = setInterval(async () => {
+          attempts++;
+
+          const finished = await checkStatus(data.checkoutRequestId);
+
+          if (finished || attempts >= 30) {
+            clearInterval(pollingTimer);
+            pollingTimer = null;
+            button.disabled = false;
+            button.textContent = "Send STK Push";
+          }
+        }, 5000);
+
+      } catch (error) {
+        show("ERROR\n" + error.message);
+        button.disabled = false;
+        button.textContent = "Send STK Push";
+      }
+    });
+  </script>
+</body>
+</html>
